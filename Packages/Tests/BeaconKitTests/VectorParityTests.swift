@@ -38,14 +38,10 @@ struct VectorParityTests {
 
     @Test("Verify Swift Parity with Python Test Vectors")
     func testParityWithPythonVectors() throws {
-        let vectorsDir = URL(fileURLWithPath: "/Volumes/ProjectClaude/Ses-Ver/research/signal/vectors/v1")
+        let vectorsDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("../../../research/signal/vectors/v1").standardizedFileURL
         let indexUrl = vectorsDir.appendingPathComponent("index.json")
-
-        guard FileManager.default.fileExists(atPath: indexUrl.path) else {
-            print("Vektör dizini bulunamadı: \(indexUrl.path)")
-            return
-        }
-
         let indexData = try Data(contentsOf: indexUrl)
         let index = try JSONDecoder().decode(IndexMeta.self, from: indexData)
 
@@ -86,7 +82,7 @@ struct VectorParityTests {
                 Array(ptr.bindMemory(to: Float.self))
             }
 
-            #expect(samples.count == expectedSamples.count)
+            try #require(samples.count == expectedSamples.count)
 
             // İlk 8 örnek
             for i in 0..<8 {

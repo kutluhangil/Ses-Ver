@@ -4,13 +4,10 @@ import BeaconKit
 import DeviceServices
 
 public struct PreparationView: View {
-    @Binding var isActive: Bool
     @State private var showingTest = false
     @ObservedObject private var audio = AudioSessionCtl.shared
 
-    public init(isActive: Binding<Bool>) {
-        self._isActive = isActive
-    }
+    public init() {}
 
     public var body: some View {
         NavigationStack {
@@ -19,14 +16,14 @@ public struct PreparationView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: DesignSystem.Spacing.xl) {
-                        // Başlık ve sayaç
                         VStack(alignment: .leading, spacing: DesignSystem.Spacing.xs) {
                             Text("prep.title")
                                 .font(.largeTitle.bold())
                                 .foregroundStyle(DesignSystem.Colors.Victim.text)
-                            Text(String(format: NSLocalizedString("prep.counter", comment: ""), 4, 5))
-                                .font(.subheadline)
-                                .foregroundStyle(DesignSystem.Colors.Victim.textSecondary)
+                            if audio.didFail {
+                                Text("audio.failed")
+                                    .foregroundStyle(DesignSystem.Colors.Victim.stop)
+                            }
                         }
 
                         // Birincil başlatma kartı
@@ -35,7 +32,12 @@ public struct PreparationView: View {
                                 .font(.body)
                                 .foregroundStyle(DesignSystem.Colors.Victim.text)
                             VictimPrimaryButton("prep.card.cta", icon: "waveform") {
-                                isActive = true
+                                do {
+                                    try audio.start(payload: PayloadV1(id: Int.random(in: 1..<0xFFF)))
+                                } catch {
+                                    // AudioSessionCtl publishes didFail before rethrowing.
+                                    assert(audio.didFail)
+                                }
                             }
                         }
                         .padding(DesignSystem.Spacing.l)

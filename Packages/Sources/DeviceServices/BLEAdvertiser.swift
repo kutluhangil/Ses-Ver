@@ -20,7 +20,9 @@ public final class BLEAdvertiser: NSObject, ObservableObject, @preconcurrency CB
     }
 
     public func start(payload: PayloadV1) {
+        let sameSession = currentPayload?.id == payload.id
         self.currentPayload = payload
+        if sameSession { return }
         if peripheralManager == nil {
             peripheralManager = CBPeripheralManager(delegate: self, queue: .main)
         } else if peripheralManager?.state == .poweredOn {
@@ -29,7 +31,11 @@ public final class BLEAdvertiser: NSObject, ObservableObject, @preconcurrency CB
     }
 
     public func stop() {
-        peripheralManager?.stopAdvertising()
+        currentPayload = nil
+        if let manager = peripheralManager, manager.state == .poweredOn {
+            manager.stopAdvertising()
+            manager.removeAllServices()
+        }
         isAdvertising = false
     }
 
@@ -51,7 +57,10 @@ public final class BLEAdvertiser: NSObject, ObservableObject, @preconcurrency CB
             CBAdvertisementDataServiceUUIDsKey: [SesVerBLE.serviceUUID],
             CBAdvertisementDataLocalNameKey: "SV-\(String(format: "%03X", currentPayload?.id ?? 0))"
         ])
-        isAdvertising = true
+    }
+
+    public func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
+        isAdvertising = currentPayload != nil && error == nil && peripheral.isAdvertising
     }
 
     public func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {

@@ -28,6 +28,21 @@ jobs:
         run: |
           pytest research/
 
+  android-build:
+    name: Android Tests & Debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Android SDK 35
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Run unit tests and build debug APK
+        working-directory: android
+        run: ./gradlew testDebugUnitTest assembleDebug
+
   swift-build:
     name: Swift Spikes & Tools Build
     runs-on: macos-26

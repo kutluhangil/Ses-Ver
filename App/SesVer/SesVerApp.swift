@@ -1,19 +1,20 @@
 import SwiftUI
 import DesignSystem
+import DeviceServices
 
 @main
 struct SesVerApp: App {
-    @State private var isBeaconActive = false
+    @ObservedObject private var audio = AudioSessionCtl.shared
     @State private var selectedTab = 0
 
     var body: some Scene {
         WindowGroup {
             TabView(selection: $selectedTab) {
                 Group {
-                    if isBeaconActive {
-                        ActiveBeaconView(isActive: $isBeaconActive)
+                    if audio.isRunning {
+                        ActiveBeaconView()
                     } else {
-                        PreparationView(isActive: $isBeaconActive)
+                        PreparationView()
                     }
                 }
                 .tabItem {

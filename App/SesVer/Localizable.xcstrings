@@ -49,22 +49,6 @@
         }
       }
     },
-    "beacon.chip.chain": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backup · %lld h"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yedek · %lld sa"
-          }
-        }
-      }
-    },
     "beacon.chip.volume": {
       "localizations": {
         "en": {
@@ -86,13 +70,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap now and then. Rescuers with the app can see you're awake."
+            "value": "Tap to include the time of your last touch in the signal."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ara sıra dokunun. Uygulaması olan kurtarıcılar uyanık olduğunuzu görebilir."
+            "value": "Son dokunuş zamanınızı işarete eklemek için dokunun."
           }
         }
       }
@@ -310,13 +294,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start the signal with one tap. Holding the Action button also starts it."
+            "value": "Your phone plays a whistle pattern at intervals."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İşareti tek dokunuşla başlatın. Eylem Düğmesi'ne basılı tutmak da başlatır."
+            "value": "Telefonunuz belirli aralıklarla akustik bir ıslık deseni çalar."
           }
         }
       }
@@ -333,22 +317,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "İşareti başlat"
-          }
-        }
-      }
-    },
-    "prep.counter": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld / %lld ready"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld / %lld hazır"
           }
         }
       }
@@ -438,13 +406,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Test the signal for 5 s"
+            "value": "Play a short test sound"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sinyali 5 sn dene"
+            "value": "Kısa deneme sesi çal"
           }
         }
       }
@@ -470,13 +438,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld%% · Turn it all the way up"
+            "value": "%lld%% · Low volume"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%%%lld · Sonuna kadar açın"
+            "value": "%%%lld · Ses düşük"
           }
         }
       }
@@ -669,22 +637,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dinle"
-          }
-        }
-      }
-    },
-    "listen.status": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Listening · noise %lld dB(A)"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dinleniyor · gürültü %lld dB(A)"
           }
         }
       }
@@ -1085,6 +1037,102 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bölgeyi işaretle"
+          }
+        }
+      }
+    },
+    "audio.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio playback failed. Try again."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ses çalınamadı. Tekrar deneyin."
+          }
+        }
+      }
+    },
+    "audio.interrupted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playback interrupted"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ses kesildi"
+          }
+        }
+      }
+    },
+    "listen.unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microphone listening is not available yet."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mikrofonla dinleme henüz kullanılamıyor."
+          }
+        }
+      }
+    },
+    "beacon.people.unknown": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unspecified"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belirtilmedi"
+          }
+        }
+      }
+    },
+    "listen.status": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimated SNR %lld dB"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tahmini SNR %lld dB"
+          }
+        }
+      }
+    },
+    "audio.checkSpeaker": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the speaker output"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoparlör çıkışını kontrol edin"
           }
         }
       }

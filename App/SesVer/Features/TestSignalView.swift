@@ -1,14 +1,12 @@
 import SwiftUI
 import DesignSystem
-import BeaconKit
 import DeviceServices
 
 public struct TestSignalView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var countdown = 5
     @State private var hasPlayed = false
-    @State private var answered = false
-    @State private var timer: Timer?
+    @State private var attempt = 0
 
     public init() {}
 
@@ -42,9 +40,7 @@ public struct TestSignalView: View {
                         }
 
                         Button {
-                            countdown = 5
-                            hasPlayed = false
-                            startTest()
+                            attempt += 1
                         } label: {
                             Text("test.no")
                                 .font(.body.weight(.medium))
@@ -57,26 +53,24 @@ public struct TestSignalView: View {
             }
             .padding(DesignSystem.Spacing.screenInset)
         }
-        .onAppear {
-            startTest()
+        .task(id: attempt) {
+            countdown = 5
+            hasPlayed = false
+            do {
+                try AudioSessionCtl.shared.startTest()
+                while countdown > 0 {
+                    try await Task.sleep(for: .seconds(1))
+                    countdown -= 1
+                }
+                hasPlayed = true
+            } catch is CancellationError {
+                return
+            } catch {
+                dismiss()
+            }
         }
         .onDisappear {
-            timer?.invalidate()
-            AudioSessionCtl.shared.stop()
-        }
-    }
-
-    private func startTest() {
-        let testPayload = PayloadV1(id: 0x7F2, people: 1, injured: 0, lifeAge: 0, battery: 3, mode: 0)
-        try? AudioSessionCtl.shared.start(payload: testPayload)
-
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { t in
-            countdown -= 1
-            if countdown <= 0 {
-                t.invalidate()
-                AudioSessionCtl.shared.stop()
-                hasPlayed = true
-            }
+            AudioSessionCtl.shared.stopTest()
         }
     }
 }

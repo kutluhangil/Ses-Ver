@@ -4,15 +4,19 @@ import BeaconKit
 import DeviceServices
 
 public struct ActiveBeaconView: View {
-    @Binding var isActive: Bool
-    @State private var peopleCount = 1
-    @State private var hasInjured = false
-    @State private var lastTouchDate = Date()
-    @State private var isMuted = false
+    @State private var lastTouchDate: Date?
     @ObservedObject private var audio = AudioSessionCtl.shared
 
-    public init(isActive: Binding<Bool>) {
-        self._isActive = isActive
+    public init() {}
+
+    private var lastTouch: String {
+        guard let lastTouchDate else { return String(localized: "beacon.here.body") }
+        return String(format: NSLocalizedString("beacon.here.last", comment: ""), lastTouchDate.formatted(date: .omitted, time: .standard))
+    }
+
+    private var statusTitle: LocalizedStringKey {
+        if audio.isInterrupted { return "audio.interrupted" }
+        return audio.speakerReady ? "beacon.title" : "audio.checkSpeaker"
     }
 
     public var body: some View {
@@ -25,30 +29,32 @@ public struct ActiveBeaconView: View {
                     let volPct = Int(audio.currentVolume * 100)
                     StatusChip(
                         icon: "speaker.wave.3.fill",
-                        text: "\(volPct)%",
+                        text: String(format: NSLocalizedString("beacon.chip.volume", comment: ""), volPct),
                         isWarning: audio.currentVolume < 0.8
                     )
                     Spacer()
-                    StatusChip(icon: "battery.100", text: "85%")
-                    Spacer()
-                    StatusChip(icon: "bell.badge.fill", text: "Yedek 24s")
+                    if let percent = audio.batteryPercent {
+                        StatusChip(icon: "battery.\((percent / 25) * 25)", text: String(format: NSLocalizedString("beacon.chip.battery", comment: ""), percent))
+                    }
                 }
                 .padding(.top, DesignSystem.Spacing.m)
 
                 // Ana başlık ve sayaç
                 VStack(spacing: DesignSystem.Spacing.xs) {
-                    Text("beacon.title")
+                    Text(statusTitle)
                         .font(.largeTitle.bold())
                         .foregroundStyle(DesignSystem.Colors.Victim.signal)
-                    Text(String(format: NSLocalizedString("beacon.next", comment: ""), audio.nextFrameSeconds))
-                        .font(.headline.monospacedDigit())
-                        .foregroundStyle(DesignSystem.Colors.Victim.textSecondary)
+                    if !audio.isInterrupted && audio.speakerReady {
+                        Text(String(format: NSLocalizedString("beacon.next", comment: ""), audio.nextFrameSeconds))
+                            .font(.headline.monospacedDigit())
+                            .foregroundStyle(DesignSystem.Colors.Victim.textSecondary)
+                    }
                 }
 
                 // "Buradayım" butonu
-                HereButton(lastTouchDescription: "az önce") {
+                HereButton(lastTouchDescription: lastTouch) {
                     lastTouchDate = Date()
-                    LifeSignStore.shared.registerTouch(at: lastTouchDate)
+                    audio.registerTouch()
                 }
 
                 // Kişi sayısı ve yaralı seçimi
@@ -58,16 +64,24 @@ public struct ActiveBeaconView: View {
                             .font(.headline)
                             .foregroundStyle(DesignSystem.Colors.Victim.text)
                         Spacer()
-                        Picker("", selection: $peopleCount) {
+                        Picker("beacon.people.title", selection: Binding(
+                            get: { audio.activePayload?.people ?? 0 },
+                            set: { audio.update(people: $0, injured: audio.activePayload?.injured == 1) }
+                        )) {
+                            Text("beacon.people.unknown").tag(0)
                             ForEach(1...7, id: \.self) { n in
                                 Text(n == 7 ? "7+" : "\(n)").tag(n)
                             }
                         }
-                        .pickerStyle(.segmented)
-                        .frame(maxWidth: 180)
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                        .frame(minHeight: DesignSystem.HitTarget.victimMin)
                     }
 
-                    Toggle(isOn: $hasInjured) {
+                    Toggle(isOn: Binding(
+                        get: { audio.activePayload?.injured == 1 },
+                        set: { audio.update(people: audio.activePayload?.people ?? 0, injured: $0) }
+                    )) {
                         Text("beacon.injured")
                             .font(.headline)
                             .foregroundStyle(DesignSystem.Colors.Victim.text)
@@ -83,7 +97,7 @@ public struct ActiveBeaconView: View {
                 // Durdurma ve acil arama düğmeleri
                 VStack(spacing: DesignSystem.Spacing.m) {
                     HoldToStopButton {
-                        stopBeacon()
+                        audio.stop()
                     }
 
                     Link(destination: URL(string: "tel://112")!) {
@@ -99,31 +113,5 @@ public struct ActiveBeaconView: View {
             .padding(.horizontal, DesignSystem.Spacing.screenInset)
             .padding(.bottom, DesignSystem.Spacing.l)
         }
-        .onAppear {
-            startBeacon()
-        }
-    }
-
-    private func startBeacon() {
-        let payload = PayloadV1(
-            id: Int.random(in: 1..<0xFFF),
-            people: min(7, peopleCount),
-            injured: hasInjured ? 1 : 0,
-            lifeAge: 0,
-            battery: 3,
-            mode: 0
-        )
-        try? audio.start(payload: payload)
-        Task {
-            await NotificationChain.shared.scheduleChain()
-        }
-        BLEAdvertiser.shared.start(payload: payload)
-    }
-
-    private func stopBeacon() {
-        audio.stop()
-        NotificationChain.shared.cancelChain()
-        BLEAdvertiser.shared.stop()
-        isActive = false
     }
 }

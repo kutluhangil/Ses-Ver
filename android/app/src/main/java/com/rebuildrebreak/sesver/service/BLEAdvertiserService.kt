@@ -1,6 +1,8 @@
 package com.rebuildrebreak.sesver.service
 
-import android.bluetooth.BluetoothAdapter
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
@@ -23,54 +25,70 @@ class BLEAdvertiserService(private val context: Context) {
     }
 
     private var advertiser: BluetoothLeAdvertiser? = null
-    private var isAdvertising = false
+    private var current: PayloadV1? = null
+    private var callback: AdvertiseCallback? = null
 
-    private val advertiseCallback = object : AdvertiseCallback() {
-        override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
-            isAdvertising = true
+    fun startAdvertising(payload: PayloadV1) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (context.checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED ||
+                context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
+        ) {
+            stopAdvertising()
+            return
         }
-
-        override fun onStartFailure(errorCode: Int) {
-            isAdvertising = false
+        try {
+            val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+            if (adapter == null || !adapter.isEnabled) {
+                stopAdvertising()
+                return
+            }
+            if (current == payload) return
+            stopAdvertising()
+            advertiser = adapter.bluetoothLeAdvertiser ?: return
+            val request = object : AdvertiseCallback() {
+                override fun onStartFailure(errorCode: Int) {
+                    if (callback === this) current = null
+                }
+            }
+            callback = request
+            advertiser?.startAdvertising(settings, data(payload), request)
+            current = payload
+        } catch (_: RuntimeException) {
+            stopAdvertising()
         }
     }
 
-    fun startAdvertising(payload: PayloadV1) {
-        val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-        val adapter = bluetoothManager?.adapter ?: return
-        if (!adapter.isEnabled) return
+    private val settings = AdvertiseSettings.Builder()
+        .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
+        .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+        .setConnectable(false)
+        .setTimeout(0)
+        .build()
 
-        advertiser = adapter.bluetoothLeAdvertiser ?: return
-
-        val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
-            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
-            .setConnectable(false)
-            .setTimeout(0)
-            .build()
-
+    private fun data(payload: PayloadV1): AdvertiseData {
         val manufacturerData = byteArrayOf(
             ((payload.id shr 8) and 0xFF).toByte(),
             (payload.id and 0xFF).toByte(),
             ((payload.lifeAge shl 4) or (payload.battery and 0xF)).toByte()
         )
 
-        val data = AdvertiseData.Builder()
+        return AdvertiseData.Builder()
             .addServiceUuid(ParcelUuid(SERVICE_UUID))
             .addManufacturerData(MANUFACTURER_ID, manufacturerData)
             .setIncludeDeviceName(false)
             .build()
-
-        try {
-            advertiser?.startAdvertising(settings, data, advertiseCallback)
-        } catch (_: SecurityException) {}
     }
 
     fun stopAdvertising() {
         try {
-            advertiser?.stopAdvertising(advertiseCallback)
-        } catch (_: SecurityException) {}
-        isAdvertising = false
+            callback?.let { advertiser?.stopAdvertising(it) }
+        } catch (_: SecurityException) {
+            // İzin yayın sırasında geri alınmış olabilir.
+        } catch (_: IllegalStateException) {
+            // Bluetooth kapanmış olabilir.
+        }
+        callback = null
+        current = null
         advertiser = null
     }
 }

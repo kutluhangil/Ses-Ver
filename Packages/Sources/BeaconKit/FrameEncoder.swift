@@ -30,7 +30,7 @@ public enum FrameEncoder: Sendable {
         return buffer
     }
 
-    public static func generateUpChirp(spec: SignalSpec, gain: Float) -> [Float] {
+    public static func generateUpChirp(spec: SignalSpec, gain: Float, phase: Double = 0) -> [Float] {
         var out = [Float](repeating: 0, count: spec.nPre)
         let k = spec.chirpRatePre
         let fs = spec.sampleRate
@@ -46,7 +46,7 @@ public enum FrameEncoder: Sendable {
             } else if n >= spec.nPre - ramp {
                 w = 0.5 * (1.0 - cos(.pi * Double(spec.nPre - 1 - n) / Double(ramp)))
             }
-            out[n] = gain * Float(w * sin(phi))
+            out[n] = gain * Float(w * sin(phi + phase))
         }
         return out
     }

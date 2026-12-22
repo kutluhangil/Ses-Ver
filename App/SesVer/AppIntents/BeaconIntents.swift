@@ -11,17 +11,8 @@ public struct StartBeaconIntent: AudioPlaybackIntent {
 
     @MainActor
     public func perform() async throws -> some IntentResult {
-        let payload = PayloadV1(
-            id: Int.random(in: 1..<0xFFF),
-            people: 0,
-            injured: 0,
-            lifeAge: 0,
-            battery: 3,
-            mode: 0
-        )
-        try? AudioSessionCtl.shared.start(payload: payload)
-        await NotificationChain.shared.scheduleChain()
-        BLEAdvertiser.shared.start(payload: payload)
+        let payload = PayloadV1(id: Int.random(in: 1..<0xFFF))
+        try AudioSessionCtl.shared.start(payload: payload)
         return .result()
     }
 }
@@ -36,7 +27,6 @@ public struct StopBeaconIntent: AppIntent {
     public func perform() async throws -> some IntentResult {
         AudioSessionCtl.shared.stop()
         NotificationChain.shared.cancelChain()
-        BLEAdvertiser.shared.stop()
         return .result()
     }
 }

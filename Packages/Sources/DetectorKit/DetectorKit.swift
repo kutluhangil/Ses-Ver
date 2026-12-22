@@ -35,7 +35,18 @@ public final class BeaconTracker: @unchecked Sendable {
     private let lock = NSLock()
     private var tracked: [Int: TrackedBeacon] = [:]
 
+    private var previousID: Int?
+
+    // En uzun canlı aralık 90 × 2 × 1,15 = 207 sn.
+    private static let expiry: TimeInterval = 210
+
     public init() {}
+
+    public func expire(at date: Date = Date()) {
+        lock.lock()
+        defer { lock.unlock() }
+        tracked = tracked.filter { date.timeIntervalSince($0.value.lastSeen) <= Self.expiry }
+    }
 
     /// Yeni çözülen bir çerçeveyi kaydeder ve iki çerçeve kuralını denetler.
     @discardableResult
@@ -43,31 +54,22 @@ public final class BeaconTracker: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
-        if let existing = tracked[payload.id] {
-            let updated = TrackedBeacon(
-                id: payload.id,
-                firstSeen: existing.firstSeen,
-                lastSeen: date,
-                lastSNR: snr,
-                payload: payload,
-                frameCount: existing.frameCount + 1,
-                isVerifiedTwoFrames: true // İkinci çerçeve görüldü!
-            )
-            tracked[payload.id] = updated
-            return updated
-        } else {
-            let fresh = TrackedBeacon(
-                id: payload.id,
-                firstSeen: date,
-                lastSeen: date,
-                lastSNR: snr,
-                payload: payload,
-                frameCount: 1,
-                isVerifiedTwoFrames: false // Tek çerçeve: henüz doğrulanmadı
-            )
-            tracked[payload.id] = fresh
-            return fresh
-        }
+        let existing = tracked[payload.id]
+        if let existing, date < existing.lastSeen.addingTimeInterval(8.6) { return existing }
+        let recent = existing.flatMap { date.timeIntervalSince($0.lastSeen) <= Self.expiry ? $0 : nil }
+        let verified = recent != nil && (previousID == payload.id || recent?.isVerifiedTwoFrames == true)
+        let result = TrackedBeacon(
+            id: payload.id,
+            firstSeen: verified ? recent?.firstSeen ?? date : date,
+            lastSeen: date,
+            lastSNR: snr,
+            payload: payload,
+            frameCount: verified ? (recent?.frameCount ?? 0) + 1 : 1,
+            isVerifiedTwoFrames: verified
+        )
+        previousID = payload.id
+        tracked[payload.id] = result
+        return result
     }
 
     public var allBeacons: [TrackedBeacon] {
@@ -86,16 +88,19 @@ public final class BeaconTracker: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         tracked.removeAll()
+        previousID = nil
     }
 }
 
 public enum FrameDecoder: Sendable {
     /// 10 sembollük CSS çıktısını ve RS(10,6) GF(16) kodunu çözer.
     public static func decode(shifts: [Int], tMax: Int = 1) -> (ok: Bool, payload: PayloadV1?) {
-        guard shifts.count == 10 else { return (false, nil) }
+        guard shifts.count == RS16.n, shifts.allSatisfy({ (0..<16).contains($0) }), (0...1).contains(tMax) else { return (false, nil) }
         let nibbles = shifts.map { GrayCode.encode($0) }
         let (ok, corrected, _) = RS16.decode(nibbles, tMax: tMax)
         guard ok else { return (false, nil) }
+        let id = (corrected[0] << 8) | (corrected[1] << 4) | corrected[2]
+        guard (1..<0xFFF).contains(id) else { return (false, nil) }
         let payload = PayloadV1.fromNibbles(corrected)
         return (true, payload)
     }

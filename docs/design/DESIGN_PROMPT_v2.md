@@ -20,11 +20,11 @@ Tipografi: tuvaldeki IBM Plex yalnız yer tutucu. Ölçüleri SF Pro / SF Mono'y
 | # | Ekran | Değişiklik | Neden |
 |---|---|---|---|
 | D1 | Dinle kartı | Son dokunuş **aralık** olarak: "Son dokunuş 2–5 dk önce", "2–4 sa önce". Tek değer yok. | Sinyal 4 bitlik dilim taşıyor (S1) |
-| D2 | Dinle kartı | Yeni durum: **Doğrulanıyor**. Kesik kenar, soluk metin, yalnız ID + "Bir ıslık duyuldu. İkinci ıslık bekleniyor." Kişi/yaralı alanları gizli. Sıcak-soğuk'a girilemez. | Tek çerçeve sahte olabilir (S2) |
+| D2 | Dinle kartı | Yeni durum: **Doğrulanıyor**. Kesik kenar, tam opak metin, yalnız ID + "Bir ıslık duyuldu. İkinci ıslık bekleniyor." Kişi/yaralı alanları gizli. Sıcak-soğuk'a girilemez. | Tek çerçeve sahte olabilir (S2) |
 | D3 | Dinle kartı | Yeni durum: **Otomatik başladı · dokunuş yok** (Gece Nöbeti). Yedek zincir kartıyla aynı geri plan dili. | Boş evden gelen işaret (S8) |
-| D4 | Dinle kartı | Kişi sayısı kod 0 → "≥ 1 kişi". "BLE: yakın" → "BLE: güçlü / zayıf / yok". Pil bir aralık ("pil %62–75"). | S7, S11 |
-| D5 | İşaret aktif | Çipler: "Pil %64" (saat yok). "Yedek · 24 sa". Kritik izin yoksa uyarı renginde "Yedek · sessizde çalmaz". | S3, S4 |
-| D6 | İşaret aktif | "Buradayım" alt metni `beacon.here.body`. "Kaç kişisiniz?" başlangıçta **hiçbiri seçili değil**. "112'yi ara" altına küçük "Şebeke varsa". | S5, S7, S17 |
+| D4 | Dinle kartı | Kişi sayısı kod 0 → "≥ 1 kişi". "BLE: yakın" → "BLE: güçlü / zayıf / yok". Pil iki bitlik dilimle gösterilir (ör. "pil %50–74"). Kod 0 hem düşük pil hem ölçüm eksikliği için kullanıldığından kesin değer gösterme. | S7, S11 |
+| D5 | İşaret aktif | Çipler: "Pil %64" (saat yok). Yedek durumunu yalnız izin ve zamanlama sonucu biliniyorsa göster. Ölçülmemiş süre yazma. | S3, S4 |
+| D6 | İşaret aktif | "Buradayım" alt metni `beacon.here.body`. "Kaç kişisiniz?" başlangıçta **hiçbiri seçili değil**. Seçenekler 1–6 ve 7+. "112'yi ara" altına küçük "Şebeke varsa". | S5, S7, S17 |
 | D7 | İşaret aktif | İkincil eylem: **"5 dk sessize al"**. Durdurmanın üstünde, nötr renkte. Sessizdeyken üstte geri sayım bandı: "Sessizde · 4:12 sonra yeniden çalar". | Kulak güvenliği (S10) |
 | D8 | Hazırlık | Kart metni `prep.card.body`. "Gerçek bir düdük" maddesi 2. sıraya. Listenin altına **"Sinyali 5 sn dene"** ikincil düğmesi. | S6 |
 | D9 | Sıcak-soğuk | Eğilim satırı belirsizlikle: "son 3 ıslıkta +5 dB (±2)". Yetersiz veride "Belirsiz" durumu (ikon: yatay dalga). | S12 |
@@ -47,7 +47,7 @@ Tipografi: tuvaldeki IBM Plex yalnız yer tutucu. Ölçüleri SF Pro / SF Mono'y
 **Parti 2, kurtarıcı + ayarlar:**
 11. **İlk kullanım güvenlik ekranı** (`safety.*`). 3 kural, numaralı. "Anladım" 3 sn geri sayımdan sonra etkin.
 12. **Dinle, boş durum** (`listen.empty`) ve **Dinle, 5+ kart** (kaydırma, sıralama: doğrulanmış > son dokunuş dilimi > SNR; geri plan kartları en altta).
-13. **Sessizlik modu** (`silence.*`). Tam ekran, 60 sn geri sayım, canlı spektrogram şeridi (1,5–4,5 kHz bandı vurgulu), zaman çizgisinde algılanan ıslıklar ID etiketiyle.
+13. **Sessizlik modu** (`silence.*`). Tam ekran, 60 sn geri sayım, canlı spektrogram şeridi (1,2–3,0 kHz bandı vurgulu), zaman çizgisinde algılanan ıslıklar ID etiketiyle.
 14. **AR, takip kayboldu** (`ar.tracking.lost`). Harita donmuş (desatüre), üst durum "Takip: kayıp", ortada yönerge.
 15. **AR, karanlık** (`ar.light`).
 16. **Kayıt / dışa aktarma** (`log.*`). Algılama zaman çizelgesi (ID başına satır, ıslıklar nokta), "Koordinatöre gönder" (ShareLink).

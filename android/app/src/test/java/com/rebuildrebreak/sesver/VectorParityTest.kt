@@ -1,6 +1,7 @@
 package com.rebuildrebreak.sesver
 
 import com.rebuildrebreak.sesver.core.FrameEncoder
+import com.rebuildrebreak.sesver.core.StreamReceiver
 import com.rebuildrebreak.sesver.core.PayloadV1
 import com.rebuildrebreak.sesver.core.SignalSpec
 import org.junit.Assert.assertEquals
@@ -76,7 +77,7 @@ class VectorParityTest {
 
     @Test
     fun testAllVectorsParityWithPython() {
-        val vectorsDir = File("/Volumes/ProjectClaude/Ses-Ver/research/signal/vectors/v1")
+        val vectorsDir = File("../../research/signal/vectors/v1")
         val indexFile = File(vectorsDir, "index.json")
         assertTrue("Index dosyası bulunmalı", indexFile.exists())
 
@@ -126,11 +127,13 @@ class VectorParityTest {
 
             // f32 binary dosyasını oku ve tam dalga şeklini doğrula
             val f32File = File(vectorsDir, meta.f32File)
-            if (f32File.exists()) {
+            assertTrue(f32File.exists())
+            run {
                 val bytes = f32File.readBytes()
                 val byteBuffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
                 val expectedFloatArray = FloatArray(bytes.size / 4)
                 byteBuffer.asFloatBuffer().get(expectedFloatArray)
+                assertEquals(payload, StreamReceiver().accept(expectedFloatArray).single().payload)
 
                 assertEquals("Float32 örnek sayısı", expectedFloatArray.size, generatedSamples.size)
 

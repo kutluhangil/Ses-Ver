@@ -7,18 +7,22 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.os.Build
+import android.media.AudioManager
+import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.os.IBinder
 import android.os.PowerManager
 import com.rebuildrebreak.sesver.R
-import com.rebuildrebreak.sesver.core.PayloadV1
-import com.rebuildrebreak.sesver.core.ScheduleEngine
+import com.rebuildrebreak.sesver.core.BeaconSession
 import com.rebuildrebreak.sesver.core.SignalSpec
 import com.rebuildrebreak.sesver.ui.MainActivity
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * 72 saat kesintisiz arka plan akustik ve BLE yayını yürüten Ön Plan Servisi.
+ * Arka planda akustik ve BLE yayını yürüten Ön Plan Servisi.
  */
 class BeaconForegroundService : Service() {
 
@@ -30,16 +34,17 @@ class BeaconForegroundService : Service() {
         const val ACTION_STOP = "com.rebuildrebreak.sesver.STOP"
         const val ACTION_HERE = "com.rebuildrebreak.sesver.HERE"
 
-        val isRunning = AtomicBoolean(false)
+        private val state = MutableStateFlow(BeaconStatus.STOPPED)
+        val status = state.asStateFlow()
 
         fun startService(context: Context) {
             val intent = Intent(context, BeaconForegroundService::class.java).apply {
                 action = ACTION_START
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
                 context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            } catch (_: RuntimeException) {
+                if (!state.value.running) state.value = BeaconStatus.FAILED
             }
         }
 
@@ -52,14 +57,10 @@ class BeaconForegroundService : Service() {
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
-    private var playbackEngine: AudioPlaybackEngine? = null
-    private var bleAdvertiser: BLEAdvertiserService? = null
-    private var scheduleEngine = ScheduleEngine()
+    private lateinit var bleAdvertiser: BLEAdvertiserService
+    private val main = Handler(Looper.getMainLooper())
+    private var session: BeaconSession? = null
     private var loopThread: Thread? = null
-
-    // Varsayılan kurban yükü
-    private var payload = PayloadV1(id = 0x5A1, people = 0, injured = 0, lifeAge = 0, battery = 3, mode = 0)
-    private var lastTouchTimeMs = System.currentTimeMillis()
 
     override fun onCreate() {
         super.onCreate()
@@ -70,7 +71,6 @@ class BeaconForegroundService : Service() {
             setReferenceCounted(false)
         }
 
-        playbackEngine = AudioPlaybackEngine(SignalSpec.V1)
         bleAdvertiser = BLEAdvertiserService(this)
     }
 
@@ -82,12 +82,19 @@ class BeaconForegroundService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_HERE -> {
-                lastTouchTimeMs = System.currentTimeMillis()
-                updatePayloadLifeAge()
+                if (session == null) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                session?.lastTouchMs = SystemClock.elapsedRealtime()
             }
-            ACTION_START, null -> {
-                if (!isRunning.get()) {
+            ACTION_START, null -> if (session == null) {
+                try {
                     startBeacon()
+                } catch (_: RuntimeException) {
+                    stopBeacon(BeaconStatus.FAILED)
+                    stopSelf()
+                    return START_NOT_STICKY
                 }
             }
         }
@@ -95,58 +102,56 @@ class BeaconForegroundService : Service() {
     }
 
     private fun startBeacon() {
-        isRunning.set(true)
-        wakeLock?.acquire(72 * 3600 * 1000L) // 72 saat azami tutuş
+        startForeground(NOTIFICATION_ID, buildNotification())
+        wakeLock?.acquire(72 * 3600 * 1000L)
+        val active = BeaconSession(SystemClock.elapsedRealtime())
+        session = active
+        loopThread = Thread({ play(active) }, "SesVer-Audio").apply { start() }
+    }
 
-        val notification = buildNotification()
-        startForeground(NOTIFICATION_ID, notification)
-
-        playbackEngine?.initAudioTrack()
-        bleAdvertiser?.startAdvertising(payload)
-
-        scheduleEngine = ScheduleEngine()
-        loopThread = Thread {
-            while (isRunning.get()) {
-                updatePayloadLifeAge()
-
-                // Akustik çerçeveyi çal (1.024 sn Ton)
-                playbackEngine?.playFrame(payload, gain = 1.0f)
-
-                // Görev döngüsü aralığını bekle
-                val nextWaitSec = scheduleEngine.nextInterval(batteryPercent = 100.0)
-                val sleepMs = (nextWaitSec * 1000).toLong()
-
-                try {
-                    Thread.sleep(sleepMs)
-                } catch (_: InterruptedException) {
-                    break
+    private fun play(active: BeaconSession) {
+        val audio = AudioPlaybackEngine(SignalSpec.V1)
+        try {
+            val battery = getSystemService(BatteryManager::class.java)
+            val manager = getSystemService(AudioManager::class.java)
+            audio.initAudioTrack()
+            while (!Thread.currentThread().isInterrupted) {
+                val now = SystemClock.elapsedRealtime()
+                val percent = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                    .takeIf { it in 0..100 } ?: 0
+                val payload = active.frame(now, percent)
+                audio.playFrame(payload)
+                val output = audio.outputStatus(manager)
+                main.post {
+                    if (session === active) {
+                        state.value = output
+                        bleAdvertiser.startAdvertising(payload)
+                    }
+                }
+                val interval = active.schedule.nextInterval(now, percent.toDouble())
+                Thread.sleep((interval * 1000).toLong())
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (_: RuntimeException) {
+            main.post {
+                if (session === active) {
+                    stopBeacon(BeaconStatus.FAILED)
+                    stopSelf()
                 }
             }
-        }.apply {
-            priority = Thread.MAX_PRIORITY
-            start()
+        } finally {
+            audio.stop()
         }
     }
 
-    private fun updatePayloadLifeAge() {
-        val elapsedSec = (System.currentTimeMillis() - lastTouchTimeMs) / 1000
-        val ageBin = when {
-            elapsedSec < 120 -> 0      // < 2 dk
-            elapsedSec < 300 -> 1      // 2–5 dk
-            elapsedSec < 900 -> 2      // 5–15 dk
-            elapsedSec < 3600 -> 3     // 15–60 dk
-            else -> 4                  // 1–4 sa
-        }
-        payload = payload.copy(lifeAge = ageBin)
-    }
-
-    private fun stopBeacon() {
-        isRunning.set(false)
+    private fun stopBeacon(result: BeaconStatus = BeaconStatus.STOPPED) {
+        session = null
+        state.value = result
         loopThread?.interrupt()
         loopThread = null
 
-        playbackEngine?.stop()
-        bleAdvertiser?.stopAdvertising()
+        bleAdvertiser.stopAdvertising()
 
         if (wakeLock?.isHeld == true) {
             wakeLock?.release()
@@ -155,25 +160,23 @@ class BeaconForegroundService : Service() {
     }
 
     override fun onDestroy() {
-        stopBeacon()
+        if (session != null) stopBeacon()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.notification_channel_name),
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = getString(R.string.notification_channel_desc)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            }
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.notification_channel_name),
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = getString(R.string.notification_channel_desc)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(channel)
     }
 
     private fun buildNotification(): Notification {
@@ -183,14 +186,7 @@ class BeaconForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, CHANNEL_ID)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
-
-        return builder
+        return Notification.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(getString(R.string.notification_text))
             .setSmallIcon(android.R.drawable.ic_dialog_alert)

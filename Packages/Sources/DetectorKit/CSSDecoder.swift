@@ -56,11 +56,11 @@ public final class CSSDecoder: Sendable {
 
     /// Çerçeve başlangıç noktasından itibaren 10 sembolü çözer.
     public func decodeSymbols(from signal: [Float], frameStart: Int) -> (ok: Bool, payload: PayloadV1?, shifts: [Int]) {
-        let dataStart = frameStart + spec.dataStart
-        guard signal.count >= dataStart + spec.nSymbols * spec.nSym else {
+        guard frameStart >= 0, frameStart <= signal.count - spec.frameLen else {
             return (false, nil, [])
         }
 
+        let dataStart = frameStart + spec.dataStart
         var detectedShifts: [Int] = []
 
         for i in 0..<spec.nSymbols {
@@ -82,6 +82,7 @@ public final class CSSDecoder: Sendable {
                     bestShift = s
                 }
             }
+            guard maxEnergy.isFinite, maxEnergy > 0 else { return (false, nil, []) }
             detectedShifts.append(bestShift)
         }
 

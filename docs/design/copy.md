@@ -193,14 +193,14 @@ VoiceOver:
 | Anahtar | TR | EN | Not |
 |---|---|---|---|
 | `listen.title` | Dinle | Listen | |
-| `listen.status` | Dinleniyor · gürültü %d dB(A) | Listening · noise %d dB(A) | |
+| `listen.status` | Dinleniyor | Listening | Yalnız mikrofon veri sağlarken |
 | `listen.silence.cta` | Sessizlik | Silence | |
 | `listen.silence.sub` | 60 sn odaklı dinleme | 60 s focused listening | |
 | `listen.nearby` | Duyulan işaretler | Signals heard | S11: "yakındaki" kaldırıldı |
 | `listen.empty` | Henüz işaret yok. Sessizlik ilan edildiğinde tekrar dinleyin. | No signals yet. Listen again during a silence. | |
 | `card.people` | %d kişi | %d people | |
 | `card.people.atleast1` | ≥ 1 kişi | ≥ 1 person | S7: kod 0 |
-| `card.people.4plus` | 4+ kişi | 4+ people | |
+| `card.people.7plus` | 7+ kişi | 7+ people | Signal v1 kod 7 |
 | `card.injured` | Yaralı var | Injured | |
 | `card.lastTouch.range` | Son dokunuş %@ önce | Last touch %@ ago | S1: %@ = "2–5 dk" |
 | `card.lastTouch.unknown` | Son dokunuş bilinmiyor | Last touch unknown | |
@@ -208,7 +208,8 @@ VoiceOver:
 | `card.ble.strong` | BLE: güçlü | BLE: strong | S11 |
 | `card.ble.weak` | BLE: zayıf | BLE: weak | S11 |
 | `card.ble.none` | BLE: yok | BLE: none | |
-| `card.battery` | pil %%%d–%d | battery %d–%d%% | 3 bitlik dilim |
+| `card.battery` | pil %%%d–%d | battery %d–%d%% | 2 bit, kod 1–3 için 25–49, 50–74, 75–100 |
+| `card.battery.lowOrUnknown` | Pil düşük veya bilinmiyor | Battery low or unknown | Kod 0 |
 | `card.chain` | Otomatik yedek zincir. Canlılık bilgisi yok, telefon kendi kendine çalıyor. | Automatic backup chain. No sign of life; the phone is playing on its own. | |
 | `card.auto` | Otomatik başladı · dokunuş yok | Started automatically · no touch | S8 |
 | `card.confirming` | Doğrulanıyor… | Confirming… | S2 |

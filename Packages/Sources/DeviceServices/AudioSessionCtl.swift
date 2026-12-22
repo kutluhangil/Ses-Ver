@@ -1,141 +1,290 @@
 #if os(iOS)
 import AVFoundation
+import UIKit
 #else
 import Foundation
 import AVFAudio
 #endif
 import BeaconKit
 
-/// AVAudioEngine + AVAudioSourceNode ile kesintisiz arka plan işaret ses motoru (BLUEPRINT §3.2 Katman 1).
+/// Tamponlar ana aktörde hazırlanır. Gerçek zamanlı çıkış AVAudioPlayerNode'a aittir.
 @MainActor
 public final class AudioSessionCtl: ObservableObject {
     public static let shared = AudioSessionCtl()
 
-    @Published public private(set) var isRunning: Bool = false
-    @Published public private(set) var framesPlayed: Int = 0
+    @Published public private(set) var isRunning = false
+    @Published public private(set) var speakerReady = false
+    @Published public private(set) var isInterrupted = false
+    @Published public private(set) var didFail = false
+    @Published public private(set) var framesPlayed = 0
+    @Published public private(set) var nextFrameSeconds = 0
+    @Published public private(set) var mutedSeconds = 0
+    @Published public private(set) var batteryPercent: Int?
+    @Published public private(set) var activePayload: PayloadV1?
     #if os(iOS)
-    @Published public private(set) var currentVolume: Float = AVAudioSession.sharedInstance().outputVolume
+    @Published public private(set) var currentVolume = AVAudioSession.sharedInstance().outputVolume
+    private var volumeObserver: NSKeyValueObservation?
     #else
-    @Published public private(set) var currentVolume: Float = 1.0
+    @Published public private(set) var currentVolume: Float = 1
     #endif
-    @Published public private(set) var nextFrameSeconds: Int = 10
 
     private var engine: AVAudioEngine?
-    private var sourceNode: AVAudioSourceNode?
-    private var scheduleEngine = ScheduleEngine()
-    private var activePayload: PayloadV1?
-    #if os(iOS)
-    private var volumeObserver: NSKeyValueObservation?
-    #endif
-
-    // Gerçek zamanlı ses tamponları (render bloğunda bellek ayırmamak için önceden ayrılır)
-    private nonisolated(unsafe) var frameBuffer: [Float] = []
-    private nonisolated(unsafe) var frameBufferIndex: Int = 0
-    private nonisolated(unsafe) var samplesUntilNextFrame: Int = 0
-    private nonisolated(unsafe) var sampleRate: Double = 48_000.0
+    private var player: AVAudioPlayerNode?
+    private var playback: Task<Void, Never>?
+    private var schedule = ScheduleEngine()
+    private var lifeSign = LifeSignStore()
+    private var spec = SignalSpec.v1
+    private var nextFrame = ContinuousClock.now
+    private var mutedUntil: ContinuousClock.Instant?
 
     private init() {
-        setupObservers()
-    }
-
-    private func setupObservers() {
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
-        volumeObserver = session.observe(\.outputVolume, options: [.new]) { [weak self] _, change in
-            guard let newVol = change.newValue else { return }
-            Task { @MainActor [weak self] in
-                self?.currentVolume = newVol
-            }
+        volumeObserver = session.observe(\.outputVolume) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.refreshOutput() }
+        }
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification, object: session, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.refreshOutput() }
         }
 
         NotificationCenter.default.addObserver(
-            forName: AVAudioSession.interruptionNotification,
-            object: session,
-            queue: .main
+            forName: AVAudioSession.interruptionNotification, object: session, queue: .main
         ) { [weak self] notif in
             guard let info = notif.userInfo,
-                  let typeValue = info[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  let type = AVAudioSession.InterruptionType(rawValue: typeValue) else { return }
-            let optionsValue = info[AVAudioSessionInterruptionOptionKey] as? UInt
-            let shouldResume = optionsValue.map { AVAudioSession.InterruptionOptions(rawValue: $0).contains(.shouldResume) } ?? false
-
+                  let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            let options = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let resume = AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume)
             Task { @MainActor [weak self] in
-                self?.handleInterruption(type: type, shouldResume: shouldResume)
+                self?.handleInterruption(type: type, shouldResume: resume)
             }
         }
         #endif
     }
 
+    nonisolated static func canPlayOnSpeaker(volume: Float, onlyBuiltInSpeaker: Bool) -> Bool {
+        onlyBuiltInSpeaker && volume > 0 && volume <= 1
+    }
+
     #if os(iOS)
+    private func refreshOutput() {
+        let session = AVAudioSession.sharedInstance()
+        let outputs = session.currentRoute.outputs
+        currentVolume = session.outputVolume
+        speakerReady = Self.canPlayOnSpeaker(
+            volume: currentVolume,
+            onlyBuiltInSpeaker: outputs.count == 1 && outputs.first?.portType == .builtInSpeaker
+        )
+        if !speakerReady { player?.stop() }
+    }
+
     private func handleInterruption(type: AVAudioSession.InterruptionType, shouldResume: Bool) {
-        if type == .ended && shouldResume {
-            try? engine?.start()
+        guard let engine else { return }
+        if type == .began {
+            guard isRunning else { return stopTest() }
+            isInterrupted = true
+            player?.stop()
+            engine.pause()
+        } else if isInterrupted {
+            guard shouldResume else { return fail() }
+            do {
+                try AVAudioSession.sharedInstance().setActive(true)
+                try engine.start()
+                refreshOutput()
+                isInterrupted = false
+            } catch {
+                fail()
+            }
         }
     }
     #endif
 
-    public func start(payload: PayloadV1, spec: SignalSpec = .v1) throws {
-        self.activePayload = payload
-        self.scheduleEngine = ScheduleEngine(startTime: Date())
-        self.sampleRate = spec.sampleRate
-
+    private func prepare() throws {
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, mode: .default, options: [])
+        try session.setCategory(.playback, mode: .default)
         try session.setActive(true)
         #endif
+        let engine = AVAudioEngine()
+        let player = AVAudioPlayerNode()
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: spec.sampleRate, channels: 1) else {
+            throw PlaybackError.unavailable
+        }
+        self.engine = engine
+        self.player = player
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: format)
+        try engine.start()
+        didFail = false
+    }
 
-        // Sinyal çerçevesini sentezle
-        let samples = FrameEncoder.encode(payload: payload, spec: spec, outputGain: 1.0)
-        self.frameBuffer = samples
-        self.frameBufferIndex = 0
-        self.samplesUntilNextFrame = 0
-
-        let eng = AVAudioEngine()
-        let format = AVAudioFormat(standardFormatWithSampleRate: spec.sampleRate, channels: 1)!
-
-        let node = AVAudioSourceNode { [weak self] _, _, frameCount, audioBufferList -> OSStatus in
-            guard let self else { return noErr }
-            let ablPointer = UnsafeMutableAudioBufferListPointer(audioBufferList)
-            guard let buf = ablPointer.first, let ptr = buf.mData?.assumingMemoryBound(to: Float.self) else {
-                return noErr
-            }
-
-            for i in 0..<Int(frameCount) {
-                if self.frameBufferIndex < self.frameBuffer.count {
-                    ptr[i] = self.frameBuffer[self.frameBufferIndex]
-                    self.frameBufferIndex += 1
-                } else {
-                    ptr[i] = 0.0 // sessizlik
-                    if self.samplesUntilNextFrame > 0 {
-                        self.samplesUntilNextFrame -= 1
-                    } else {
-                        // Yeni çerçeve başlangıcı
-                        self.frameBufferIndex = 0
-                        let interval = 10.0 // Varsayılan test aralığı
-                        self.samplesUntilNextFrame = Int(interval * self.sampleRate)
+    public func start(payload: PayloadV1, spec: SignalSpec = .v1) throws {
+        guard !isRunning else { return }
+        stopTest()
+        self.spec = spec
+        do {
+            try prepare()
+            #if os(iOS)
+            UIDevice.current.isBatteryMonitoringEnabled = true
+            #endif
+            schedule = ScheduleEngine()
+            lifeSign = LifeSignStore()
+            framesPlayed = 0
+            activePayload = payload
+            try emit()
+            isRunning = true
+            playback = Task {
+                while !Task.isCancelled {
+                    let deadline = min(ContinuousClock.now.advanced(by: .seconds(1)), nextFrame)
+                    do {
+                        if isInterrupted || mutedSeconds > 0 {
+                            try await Task.sleep(for: .seconds(1))
+                        } else {
+                            try await Task.sleep(until: deadline, clock: .continuous)
+                        }
+                        try Task.checkCancellation()
+                        guard !isInterrupted else { continue }
+                        guard engine?.isRunning == true else { throw PlaybackError.unavailable }
+                        mutedSeconds = mutedUntil.map(secondsUntil) ?? 0
+                        guard mutedSeconds == 0 else { continue }
+                        nextFrameSeconds = secondsUntil(nextFrame)
+                        if nextFrameSeconds == 0 { try emit() }
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        fail()
+                        return
                     }
                 }
             }
-            return noErr
+        } catch {
+            fail()
+            throw error
         }
+    }
 
-        eng.attach(node)
-        eng.connect(node, to: eng.mainMixerNode, format: format)
-        try eng.start()
+    private func secondsUntil(_ instant: ContinuousClock.Instant) -> Int {
+        let remaining = ContinuousClock.now.duration(to: instant).components
+        return max(0, Int(remaining.seconds) + (remaining.attoseconds > 0 ? 1 : 0))
+    }
 
-        self.engine = eng
-        self.sourceNode = node
-        self.isRunning = true
+    private func emit() throws {
+        guard let current = activePayload else { throw PlaybackError.unavailable }
+        #if os(iOS)
+        let level = UIDevice.current.batteryLevel
+        batteryPercent = (0...1).contains(level) ? Int((level * 100).rounded()) : nil
+        #endif
+        // v1'de bilinmeyen pil kodu yok. Ölçüm yoksa düşük pil aralığını kullan.
+        let percent = batteryPercent ?? 0
+        let payload = PayloadV1(
+            id: current.id, people: current.people, injured: current.injured,
+            lifeAge: lifeSign.currentLifeAge(), battery: min(3, percent / 25), mode: current.mode
+        )
+        try play(FrameEncoder.encode(payload: payload, spec: spec))
+        nextFrame = .now.advanced(by: .seconds(schedule.nextInterval(batteryPercent: Double(percent))))
+        nextFrameSeconds = secondsUntil(nextFrame)
+        activePayload = payload
+        if speakerReady { framesPlayed += 1 }
+        BLEAdvertiser.shared.start(payload: payload)
+    }
+
+    private func play(_ samples: [Float]) throws {
+        #if os(iOS)
+        refreshOutput()
+        guard speakerReady else {
+            // Denemeyi reddet. Canlı oturumda BLE ve sonraki çerçevenin zamanlaması sürer.
+            if activePayload == nil { throw PlaybackError.unavailable }
+            return
+        }
+        #endif
+        guard let player, engine?.isRunning == true,
+              let buffer = AVAudioPCMBuffer(pcmFormat: player.outputFormat(forBus: 0), frameCapacity: AVAudioFrameCount(samples.count)),
+              let channel = buffer.floatChannelData?[0] else { throw PlaybackError.unavailable }
+        buffer.frameLength = buffer.frameCapacity
+        samples.withUnsafeBufferPointer { source in
+            if let base = source.baseAddress { channel.update(from: base, count: source.count) }
+        }
+        player.scheduleBuffer(buffer)
+        if !player.isPlaying { player.play() }
+    }
+
+    public func update(people: Int, injured: Bool) {
+        guard let current = activePayload else { return }
+        activePayload = PayloadV1(
+            id: current.id, people: min(7, max(0, people)), injured: injured ? 1 : 0,
+            lifeAge: current.lifeAge, battery: current.battery, mode: current.mode
+        )
+    }
+
+    public func registerTouch() {
+        guard isRunning else { return }
+        lifeSign.registerTouch()
+    }
+
+    public func muteForFiveMinutes() {
+        guard isRunning else { return }
+        mutedUntil = .now.advanced(by: .seconds(300))
+        mutedSeconds = 300
+        player?.stop()
+    }
+
+    public func unmute() {
+        mutedUntil = nil
+        mutedSeconds = 0
+    }
+
+    public func startTest() throws {
+        guard !isRunning else { throw PlaybackError.busy }
+        stopTest()
+        spec = .v1
+        do {
+            try prepare()
+            // Tek düşen chirp canlı bir işaret olarak çözülemez.
+            try play(FrameEncoder.generateDownChirp(spec: spec, gain: spec.amplitude * 0.25))
+            playback = Task {
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                if !Task.isCancelled { stopTest() }
+            }
+        } catch {
+            fail()
+            throw error
+        }
+    }
+
+    public func stopTest() {
+        if !isRunning && engine != nil { stop() }
+    }
+
+    private func fail() {
+        didFail = true
+        stop()
     }
 
     public func stop() {
+        playback?.cancel()
+        playback = nil
+        player?.stop()
         engine?.stop()
-        sourceNode = nil
+        player = nil
         engine = nil
+        if activePayload != nil {
+            BLEAdvertiser.shared.stop()
+            #if os(iOS)
+            UIDevice.current.isBatteryMonitoringEnabled = false
+            #endif
+        }
+        activePayload = nil
+        batteryPercent = nil
+        nextFrameSeconds = 0
+        unmute()
+        isInterrupted = false
         isRunning = false
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         #endif
     }
+
+    private enum PlaybackError: Error { case unavailable, busy }
 }

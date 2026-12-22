@@ -4,11 +4,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import android.os.SystemClock
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -26,7 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,12 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rebuildrebreak.sesver.service.BeaconForegroundService
+import com.rebuildrebreak.sesver.service.BeaconStatus
+import androidx.compose.ui.res.stringResource
+import com.rebuildrebreak.sesver.R
 
 // Tasarım Sistemi Renk Token'ları (docs/design/tokens.json)
 object SesVerTheme {
@@ -70,7 +72,7 @@ class MainActivity : ComponentActivity() {
 fun SesVerMainScreen() {
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
-    var isBeaconActive by remember { mutableStateOf(BeaconForegroundService.isRunning.get()) }
+    val status by BeaconForegroundService.status.collectAsState()
 
     Scaffold(
         bottomBar = {
@@ -109,8 +111,9 @@ fun SesVerMainScreen() {
                 .background(if (selectedTab == 0) SesVerTheme.Black else SesVerTheme.RescuerBg)
         ) {
             if (selectedTab == 0) {
-                if (isBeaconActive) {
+                if (status.running) {
                     ActiveBeaconContent(
+                        status = status,
                         onHereClicked = {
                             val intent = android.content.Intent(context, BeaconForegroundService::class.java).apply {
                                 action = BeaconForegroundService.ACTION_HERE
@@ -119,14 +122,13 @@ fun SesVerMainScreen() {
                         },
                         onStopHeld = {
                             BeaconForegroundService.stopService(context)
-                            isBeaconActive = false
                         }
                     )
                 } else {
                     PreparationContent(
+                        status = status,
                         onStart = {
                             BeaconForegroundService.startService(context)
-                            isBeaconActive = true
                         }
                     )
                 }
@@ -138,7 +140,7 @@ fun SesVerMainScreen() {
 }
 
 @Composable
-fun PreparationContent(onStart: () -> Unit) {
+fun PreparationContent(status: BeaconStatus, onStart: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -169,14 +171,15 @@ fun PreparationContent(onStart: () -> Unit) {
             ) {
                 Column {
                     Text(
-                        text = "Telefonunuz belirli aralıklarla insan kulağının ve kurtarma dedektörlerinin duyabileceği akustik bir ıslık deseni çalar.",
+                        text = "Telefonunuz belirli aralıklarla akustik bir ıslık deseni çalar.",
                         color = SesVerTheme.TextVictim,
                         fontSize = 16.sp,
                         lineHeight = 24.sp
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "Ekran kapalı olsa dahi 72 saat boyunca çalışır.",
+                        text = if (status == BeaconStatus.FAILED) stringResource(R.string.beacon_failed)
+                        else "Çalışma süresi ve duyulma mesafesi sahada doğrulanmadı.",
                         color = SesVerTheme.SignalAmber,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
@@ -204,7 +207,7 @@ fun PreparationContent(onStart: () -> Unit) {
 }
 
 @Composable
-fun ActiveBeaconContent(onHereClicked: () -> Unit, onStopHeld: () -> Unit) {
+fun ActiveBeaconContent(status: BeaconStatus, onHereClicked: () -> Unit, onStopHeld: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -213,14 +216,16 @@ fun ActiveBeaconContent(onHereClicked: () -> Unit, onStopHeld: () -> Unit) {
     ) {
         Column {
             Text(
-                text = "İşaret Aktif",
+                text = if (status == BeaconStatus.CHECK_OUTPUT) stringResource(R.string.check_output)
+                else "İşaret Aktif",
                 color = SesVerTheme.SignalAmber,
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Ekranı kapatabilirsiniz · Sinyal arka planda çalıyor",
+                text = if (status == BeaconStatus.CHECK_OUTPUT) stringResource(R.string.check_alarm)
+                else "Akustik işaret belirli aralıklarla çalar.",
                 color = SesVerTheme.TextVictimSecondary,
                 fontSize = 14.sp
             )
@@ -255,9 +260,19 @@ fun ActiveBeaconContent(onHereClicked: () -> Unit, onStopHeld: () -> Unit) {
                 .height(56.dp)
                 .background(SesVerTheme.SurfaceVictim, RoundedCornerShape(16.dp))
                 .pointerInput(Unit) {
-                    detectTapGestures(
-                        onLongPress = { onStopHeld() }
-                    )
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        val start = SystemClock.uptimeMillis()
+                        val cancelled = withTimeoutOrNull(STOP_HOLD_MS) {
+                            do {
+                                val point = awaitPointerEvent().changes.singleOrNull()
+                            } while (point != null && point.id == down.id && point.pressed &&
+                                !point.isConsumed && !point.isOutOfBounds(size, extendedTouchPadding))
+                            true
+                        }
+                        if (shouldStop(SystemClock.uptimeMillis() - start, cancelled == true)) onStopHeld()
+                    }
                 },
             contentAlignment = Alignment.Center
         ) {
@@ -285,50 +300,15 @@ fun RescuerContent() {
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Dinleniyor · 1 200 – 3 000 Hz akustik bant",
+            text = "Mikrofonla dinleme henüz kullanılamıyor.",
             color = SesVerTheme.TextRescuerSecondary,
             fontSize = 14.sp
         )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(SesVerTheme.SurfaceRescuer, RoundedCornerShape(20.dp))
-                .padding(20.dp)
-        ) {
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "#05A1",
-                        color = SesVerTheme.SignalAmber,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
-                    )
-                    Text(
-                        text = "+14.5 dB SNR",
-                        color = SesVerTheme.SignalAmber,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 14.sp
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "≥ 1 kişi · Son dokunuş 2–5 dk önce",
-                    color = SesVerTheme.TextRescuer,
-                    fontSize = 14.sp
-                )
-                Text(
-                    text = "Pil %62–75 · BLE: Güçlü",
-                    color = SesVerTheme.TextRescuerSecondary,
-                    fontSize = 12.sp
-                )
-            }
-        }
     }
 }
+
+
+private const val STOP_HOLD_MS = 3_000L
+
+internal fun shouldStop(elapsedMs: Long, cancelled: Boolean): Boolean =
+    !cancelled && elapsedMs >= STOP_HOLD_MS

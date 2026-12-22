@@ -18,22 +18,13 @@ A phone under the rubble answers with a designed signal, and the rescuer's phone
 
 ## What it is
 
-Ses Ver has two sides. The **victim side** turns a phone into an acoustic beacon that starts with one gesture and is built to last days on a single charge. The **rescuer side** listens for that beacon through noise and shows which way to dig.
+**Research prototype · F0 field validation pending.** Ses Ver explores whether a phone can transmit a short acoustic signal through rubble. The Swift and Kotlin receivers can be tested with prerecorded samples. Detection range, locked-screen activation, battery endurance and location accuracy still need device or field evidence. Do not rely on this prototype in an emergency.
 
-Playing a loud sound from a phone is not new; whistle apps exist. The difference is doing four things together:
+The [implementation and test plan](docs/uygulama-plani.md) tracks the remaining work. Signal v1 carries a session ID, optional group information, a last-touch time band and a battery band. The 72-hour target and backup alerts are experimental.
 
-| | |
-|---|---|
-| **A data-carrying signal** | A designed beacon a rescuer's phone can detect much further away in noise, carrying how many people, whether anyone is injured and the time of the last touch. |
-| **A critical alert chain** | A sequence of alerts that keeps the beacon going even after the app is closed. |
-| **A 72-hour battery budget** | Duty-cycled playback planned to last three days and more. |
-| **A rescuer tool** | Direction and area on the rescuer's phone, not just a sound to chase. |
+## Planned location experiments
 
-<img src="docs/media/divider.svg" width="100%" alt="">
-
-## How the rescuer finds you
-
-Multi-phone time-difference triangulation needs sub-millisecond clock sync and centimetre-level positions that a disaster zone cannot give, and sound travels through concrete faster than through air. So the MVP uses two methods that survive the field:
+The team plans to compare signal strength at several positions and test two-way acoustic ranging. The diagram shows the intended experiments.
 
 ```mermaid
 flowchart LR
@@ -52,8 +43,8 @@ This is a life-safety domain, so the project is strict about what it claims:
 
 - **No "this saves lives" promise** in any store text until field data supports it.
 - **A whistle is still recommended** on the preparation screen; the app is not a replacement.
-- **Volume checks and a "last touch" field**, so an empty building's phone does not pull rescuers to the wrong place.
-- **Field evidence first.** Speaker audibility through rubble and the 72-hour battery claim are measured on site before the interface grows.
+- **A missing touch is explicitly encoded as unknown.** A received frame alone provides no evidence of a recent user action.
+- **Field evidence first.** Speaker audibility through rubble and the 72-hour battery target require independent measurements.
 
 <img src="docs/media/divider.svg" width="100%" alt="">
 
@@ -94,13 +85,15 @@ The 24-bit payload, most significant bit first:
 | 0004 | Signal v1: band, error correction and payload layout |
 | 0005 | Android as a first-class twin with matching behaviour |
 
-CI runs the Python DSP tests that check the signal design and builds the Swift spikes and tools; a security review runs on every pull request.
+CI runs Python, Swift and Android tests. It builds the iOS app, spikes, FieldRecorder and Android debug APK. A separate security review runs on pull requests.
 
 <img src="docs/media/divider.svg" width="100%" alt="">
 
 ## Türkçe özet
 
-**Ses Ver**, enkaz altındaki bir telefonu günlerce dayanacak akustik bir işarete çeviren ve kurtarıcının telefonuyla bu işareti dinleyip yön gösteren bir uygulama. Kurban tarafı tek hareketle başlıyor; sinyal kaç kişi olduğunu, yaralı olup olmadığını ve son dokunuş zamanını taşıyor. Kurtarıcı tarafı sıcak-soğuk haritası ve saat eşitlemesi gerektirmeyen iki yönlü mesafe ölçümüyle arama alanını daraltıyor. iOS (Swift) ve Android (Kotlin) sürümleri var. Saha verisi gelmeden hiçbir "hayat kurtarır" iddiası yapılmıyor.
+**Ses Ver**, enkaz altında akustik işaret iletimini araştıran bir iOS ve Android prototipi. Sinyal üretimi ve çözümleme örnek seslerle sınanıyor. Kilitli başlatma, gerçek menzil, pil süresi ve konum kestirimi için saha kanıtı bekleniyor. Acil durumda bu prototipe güvenmeyin.
+
+[Uygulama ve test planı](docs/uygulama-plani.md) · [Tasarım incelemesi](docs/design/handoff.md)
 
 <img src="docs/media/divider.svg" width="100%" alt="">
 
@@ -109,7 +102,7 @@ CI runs the Python DSP tests that check the signal design and builds the Swift s
 ```
 App/SesVer/            iOS app: features, App Intents, localisation
 Packages/Sources/      BeaconKit, DetectorKit, DeviceServices, DesignSystem, LocalizationKit
-android/               Kotlin app with the same victim and rescuer flows
+android/               Kotlin app, playback service and signal processing
 Spikes/                platform feasibility spikes (alarms, Siri offline, night watch power…)
 research/              signal design and simulation
 Tools/FieldRecorder/   field measurement tool

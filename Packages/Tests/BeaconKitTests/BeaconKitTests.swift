@@ -94,12 +94,12 @@ struct BeaconKitTests {
         let initialInterval = engine.baseInterval(at: start, batteryPercent: 100)
         #expect(initialInterval == 10.0)
 
-        // 7 saat sonra (6-24h dilimi): 20s
-        let t7h = start.addingTimeInterval(7 * 3600)
-        #expect(engine.baseInterval(at: t7h, batteryPercent: 100) == 20.0)
-
-        // Pil < %20 iken 2 katı
-        #expect(engine.baseInterval(at: t7h, batteryPercent: 15) == 40.0)
+        for (hours, seconds) in [(6, 20.0), (24, 45.0), (72, 90.0)] {
+            let now = start.addingTimeInterval(Double(hours) * 3600)
+            #expect(engine.baseInterval(at: now, batteryPercent: 20) == seconds)
+            #expect(engine.baseInterval(at: now, batteryPercent: 19) == seconds * 2)
+            #expect(engine.baseInterval(at: now.addingTimeInterval(-1)) < seconds)
+        }
 
         // Jitter alt sınırı 8.6s
         let next = engine.nextInterval(at: start, batteryPercent: 100)
@@ -115,7 +115,12 @@ struct BeaconKitTests {
         store.registerTouch(at: now)
         #expect(store.currentLifeAge(at: now) == 0) // < 1 dk
 
-        let t5m = now.addingTimeInterval(5.5 * 60)
-        #expect(store.currentLifeAge(at: t5m) == 3) // 5-10 dk
+        #expect(store.currentLifeAge(at: now.addingTimeInterval(-1)) == 15)
+        let minutes = [1, 2, 5, 10, 20, 30, 60, 120, 240, 480, 720, 1440, 2160, 2880]
+        for (index, minute) in minutes.enumerated() {
+            let boundary = now.addingTimeInterval(Double(minute * 60))
+            #expect(store.currentLifeAge(at: boundary.addingTimeInterval(-1)) == index)
+            #expect(store.currentLifeAge(at: boundary) == index + 1)
+        }
     }
 }

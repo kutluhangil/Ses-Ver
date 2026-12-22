@@ -4,10 +4,13 @@
     <string name="tile_name">Ses Ver</string>
     <string name="notification_channel_name">Deprem Akustik İşareti</string>
     <string name="notification_channel_desc">Enkaz altında sesli işaret yayımı</string>
-    <string name="notification_title">Ses Ver İşareti Aktif</string>
-    <string name="notification_text">Telefon akustik düdük çalıyor · Ekranı kapatabilirsiniz</string>
+    <string name="notification_title">Ses Ver</string>
+    <string name="notification_text">İşaret durumunu kontrol etmek için dokunun.</string>
     <string name="btn_start">"SES VER\'İ BAŞLAT"</string>
     <string name="btn_stop">DURDURMAK İÇİN BASILI TUTUN</string>
     <string name="btn_here">BURADAYIM</string>
     <string name="whistle_sub">Yakındaki gerçek bir düdüğü tercih edin.</string>
+    <string name="beacon_failed">Sesli işaret çalışmıyor. Yeniden başlatmayı deneyin.</string>
+    <string name="check_output">Ses çıkışını kontrol edin</string>
+    <string name="check_alarm">Telefon hoparlörünü ve alarm ses düzeyini kontrol edin.</string>
 </resources>

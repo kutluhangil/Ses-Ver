@@ -5,13 +5,13 @@ public struct VictimPrimaryButton: View {
     public let titleKey: LocalizedStringKey
     public let icon: String?
     public let role: ButtonRole?
-    public let action: @Sendable () -> Void
+    public let action: @MainActor () -> Void
 
     public init(
         _ titleKey: LocalizedStringKey,
         icon: String? = nil,
         role: ButtonRole? = nil,
-        action: @escaping @Sendable () -> Void
+        action: @escaping @MainActor () -> Void
     ) {
         self.titleKey = titleKey
         self.icon = icon
@@ -72,12 +72,12 @@ public struct StatusChip: View {
 
 /// Yanlışlıkla durdurmayı önleyen 3 saniyelik basılı tutma düğmesi.
 public struct HoldToStopButton: View {
-    public let onTrigger: @Sendable () -> Void
+    public let onTrigger: @MainActor () -> Void
 
     @State private var progress: Double = 0.0
     @State private var isPressing = false
 
-    public init(onTrigger: @escaping @Sendable () -> Void) {
+    public init(onTrigger: @escaping @MainActor () -> Void) {
         self.onTrigger = onTrigger
     }
 
@@ -124,9 +124,9 @@ public struct HoldToStopButton: View {
 /// "Buradayım" yaşam belirtisi düğmesi.
 public struct HereButton: View {
     public let lastTouchDescription: String
-    public let onTouch: @Sendable () -> Void
+    public let onTouch: @MainActor () -> Void
 
-    public init(lastTouchDescription: String, onTouch: @escaping @Sendable () -> Void) {
+    public init(lastTouchDescription: String, onTouch: @escaping @MainActor () -> Void) {
         self.lastTouchDescription = lastTouchDescription
         self.onTouch = onTouch
     }
